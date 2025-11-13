@@ -1,81 +1,166 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:it312_final_project/extensions/string_utilities.dart';
+import 'package:it312_final_project/globals/globals.dart';
+import 'package:it312_final_project/providers/guardian_details_provider.dart';
+import 'package:it312_final_project/providers/requests_provider.dart';
+import 'package:it312_final_project/providers/student_details_provider.dart';
 import 'package:it312_final_project/widgets/labeled_field.dart';
+import 'package:it312_final_project/widgets/root_card.dart';
+import 'package:it312_final_project/widgets/root_column.dart';
 
-class Dashboard extends StatefulWidget {
+class Dashboard extends ConsumerStatefulWidget {
   const Dashboard({super.key});
 
   @override
-  State<Dashboard> createState() => _DashboardState();
+  ConsumerState<Dashboard> createState() => _DashboardState();
 }
 
-class _DashboardState extends State<Dashboard> {
+class _DashboardState extends ConsumerState<Dashboard> {
+  String studentDetailsError = '';
+  String guardianDetailsError = '';
+  bool requestHasLoaded = false;
+
+  @override
+  void initState() {
+    super.initState();
+    getUserDetails();
+  }
+
+  Future<void> getUserDetails() async {
+    await ref.read(studentDetailsProvider(globalUserAccountId).notifier)
+      .getDetails()
+      .catchError((error) {
+        setState(() {
+          studentDetailsError = error.toString().removeExceptionPrefix(); // Will be displayed to user if not found.
+        });
+      });  
+
+    await ref.read(guardianDetailsProvider(globalUserAccountId).notifier)
+      .getDetails()
+      .catchError((error) {
+        setState(() {
+          guardianDetailsError = error.toString().removeExceptionPrefix(); // Will be displayed to user if not found.
+        });
+      });  
+
+    await ref.read(requestsProvider(globalUserAccountId).notifier)
+      .getDetails()
+      .catchError((_) {
+        setState(() {
+          requestHasLoaded = true; // Request has its own way showing it hasn't been found.
+        });
+      }); 
+    
+    return; 
+  }
+
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children:  [
-        // Profile Card
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('Profile:', style: TextStyle(fontSize: 20.0)),
-                SizedBox(height: 12.0),
-                Column(
+    final studentDetails = ref.watch(studentDetailsProvider(globalUserAccountId));
+    final guardianDetails = ref.watch(guardianDetailsProvider(globalUserAccountId));
+    final requestDetails = ref.watch(requestsProvider(globalUserAccountId));
+    Widget request = Text('');
+
+    if (requestDetails.anyEmptyFields() && requestHasLoaded) {
+      request = _NoRequest(); // Checks if request has been loaded so the user doesn't see _NoRequest beforehand.
+    } else if (requestDetails.requestStatus == 'pending') {
+      request = _PendingRequest();
+    } else if (requestDetails.requestStatus == 'rejected') {
+      request = _RejectedRequest();
+    } else if (requestDetails.requestStatus == 'approved') {
+      request = _ApprovedRequest(
+        amountDue: requestDetails.getAmountDue(), 
+        date: requestDetails.paymentNextDue!,
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: () async => await getUserDetails(),
+      child: ListView(
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children:  [
+              RootCard(
+                child: RootColumn(
+                  header: 'Profile', 
                   children: [
-                    // Student Details Summary
-                    StudentInfo(),
-                    SizedBox(height: 30.0),
-                    // Guardian Details Summary
-                    GuardianInfo(),
+                    if (studentDetails.anyEmptyFields()) ...[
+                      Text(studentDetailsError, textAlign: TextAlign.center),
+                    ] else ...[
+                      _ProfileDetails(
+                        label: 'Student',
+                        name: studentDetails.fullName, 
+                        children: [
+                          if (!requestDetails.anyEmptyFields()) ...[
+                            LabeledField(data: requestDetails.studentId, label: 'Student ID'),
+                            LabeledField(data: requestDetails.gradeLevel, label: 'Year'),
+                            LabeledField(data: requestDetails.course, label: 'Strand/Course'),
+                          ],
+                          LabeledField(data: studentDetails.email, label: 'Email'),
+                          LabeledField(data: studentDetails.phoneNumber, label: 'Phone Number'),
+                        ],
+                      ),
+                    ],
+                    Divider(height: 30.0),
+                    if (guardianDetails.anyEmptyFields()) ...[
+                      Text(guardianDetailsError, textAlign: TextAlign.center),
+                    ] else ...[
+                      _ProfileDetails(
+                        label: 'Guardian',
+                        name: guardianDetails.fullName, 
+                        children: [
+                          LabeledField(data: guardianDetails.relationship, label: 'Relationship'),
+                          LabeledField(data: guardianDetails.occupation, label: 'Occupation'),
+                          LabeledField(
+                            data: '₱${guardianDetails.monthlyIncome.seperateNumberByThousands()}', 
+                            label: 'Monthly Income',
+                          ),
+                          LabeledField(data: guardianDetails.email, label: 'Email'),
+                          LabeledField(data: guardianDetails.phoneNumber, label: 'Phone Number'),
+                        ],
+                      ),
+                    ]
                   ],
                 ),
-              ],
-            ),
-          ),
-        ),
-        // Request Status Card
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16.0),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Text('Request Status:', style: TextStyle(fontSize: 20.0)),
-                Padding(
-                  padding: const EdgeInsets.all(8.0),
-                  child: NoRequestPlaceholder(),
+              ),
+              RootCard(
+                child: RootColumn(
+                  header: 'Request Status',
+                  children: [
+                    request,
+                  ],
                 ),
-              ],
-            ),
-          )
-        ),
-      ],
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
 
-class StudentInfo extends StatelessWidget {
-  const StudentInfo({super.key});
+class _ProfileDetails extends StatelessWidget {
+  final String label;
+  final String name;
+  final List<Widget> children;
+
+  const _ProfileDetails({required this.label, required this.name, required this.children});
 
   @override
   Widget build(BuildContext context) {
     return Column(
       children: [
-        BottomLabeledHeader(data: 'Stephen Gabriel L. Orca', label: 'Student'),
+        _BottomLabeledHeader(data: name, label: label),
         SizedBox(height: 20.0),
         Row(
           mainAxisAlignment: MainAxisAlignment.center,
           children: [
-            SizedBox(
-              width: 300.0,
+            Expanded(
               child: Column(
                 children: [
-                  LabeledField(data: '3-23-010', label: 'School ID'),
-                  LabeledField(data: '3', label: 'Year'),
-                  LabeledField(data: 'BSIT', label: 'Strand/Course'),
+                  ...children,
                 ],
               ),
             ),
@@ -86,53 +171,26 @@ class StudentInfo extends StatelessWidget {
   }
 }
 
-class GuardianInfo extends StatelessWidget {
-  const GuardianInfo({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Column(
-      children: [
-        BottomLabeledHeader(data: 'Raphael Owen T. Oduya', label: 'Guardian'),
-        SizedBox(height: 20.0),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            SizedBox(
-              width: 300.0,
-              child: Column(
-                children: [
-                  LabeledField(data: 'Mother', label: 'Relationship'),
-                  LabeledField(data: 'Ninja', label: 'Occupation'),
-                  LabeledField(data: 'P50,000', label: 'Monthly Income'),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ],
-    );
-  }
-}
-
-class BottomLabeledHeader extends StatelessWidget {
+class _BottomLabeledHeader extends StatelessWidget {
   final String data;
   final String label;
-  const BottomLabeledHeader({super.key, required this.data, required this.label});
+  const _BottomLabeledHeader({required this.data, required this.label});
 
   @override
   Widget build(BuildContext context) {
     return Column(
       children: [
-        Text(data, style: TextStyle(fontSize: 20.0)),
+        Text(data, style: const TextStyle(fontSize: 20.0)),
         Text(label),
       ],
     );
   }
 }
 
-class ApprovedRequestPlaceholder extends StatelessWidget {
-  const ApprovedRequestPlaceholder({super.key});
+class _ApprovedRequest extends StatelessWidget {
+  final String amountDue;
+  final String date;
+  const _ApprovedRequest({required this.amountDue, required this.date});
 
   @override
   Widget build(BuildContext context) {
@@ -145,10 +203,10 @@ class ApprovedRequestPlaceholder extends StatelessWidget {
         padding: const EdgeInsets.all(8.0),
         child: Column(
           children: [
-            Text('Your request has been approved!'),
-            SizedBox(height: 30.0),
-            Text('Your next payment of P60,000 is due on:'),
-            Text('2025-11-20', style: TextStyle(fontSize: 20.0)),
+            const Text('Your request has been approved!'),
+            const SizedBox(height: 20.0),
+            Text('Your next payment of ₱${amountDue.seperateNumberByThousands()} is due on:'),
+            Text(date, style: const TextStyle(fontSize: 20.0)),
           ],
         ),
       ),
@@ -156,8 +214,8 @@ class ApprovedRequestPlaceholder extends StatelessWidget {
   }
 }
 
-class RejectedRequestPlaceholder extends StatelessWidget {
-  const RejectedRequestPlaceholder({super.key});
+class _RejectedRequest extends StatelessWidget {
+  const _RejectedRequest();
 
   @override
   Widget build(BuildContext context) {
@@ -178,8 +236,8 @@ class RejectedRequestPlaceholder extends StatelessWidget {
   }
 }
 
-class NoRequestPlaceholder extends StatelessWidget {
-  const NoRequestPlaceholder({super.key});
+class _PendingRequest extends StatelessWidget {
+  const _PendingRequest();
 
   @override
   Widget build(BuildContext context) {
@@ -192,7 +250,36 @@ class NoRequestPlaceholder extends StatelessWidget {
         padding: const EdgeInsets.all(8.0),
         child: Column(
           children: [
-            Text('You have yet to make a loan request. Complete your profile and head to the Loan Request tab!', textAlign: TextAlign.center),
+            const Text(
+              'Your loan request has been submitted.', 
+              textAlign: TextAlign.center,
+            ),
+            const Text(
+              'Your request status will be updated here once we review it!', 
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _NoRequest extends StatelessWidget {
+  const _NoRequest();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: const BorderRadius.all(Radius.circular(10.0)), 
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(8.0),
+        child: Column(
+          children: [
+            const Text('You have yet to make a loan request.', textAlign: TextAlign.center),
+            const Text('Complete your profile and head to the Loan Request tab!', textAlign: TextAlign.center),
           ],
         ),
       ),

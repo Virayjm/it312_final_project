@@ -8,10 +8,15 @@ import 'package:it312_final_project/pages/profile_details.dart';
 import 'package:it312_final_project/pages/register.dart';
 import 'package:it312_final_project/pages/requests_form.dart';
 import 'package:it312_final_project/pages/student_details_form.dart';
+import 'package:it312_final_project/tests/test.dart';
 
 GoRouter router = GoRouter(
-  initialLocation: '/register', // initialLocation: '/login',
+  initialLocation: '/login',
   routes: [
+    GoRoute(
+      path: '/test',
+      builder: (context, state) => RootScaffold(body: Test())
+    ),
     GoRoute(
       path: '/register',
       builder: (context, state) => RootScaffold(body: Register()),
@@ -66,7 +71,7 @@ GoRouter router = GoRouter(
       builder: (context, state, navigationShell) {
         return RootScaffold(
           body: Padding(
-            padding: const EdgeInsets.all(8.0),
+            padding: const EdgeInsets.symmetric(horizontal: 8.0),
             child: navigationShell,
           ),
           bottomNavigationBar: BottomNavigationBar(
@@ -103,10 +108,17 @@ class RootScaffold extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      resizeToAvoidBottomInset: false,
+      resizeToAvoidBottomInset: true,
       appBar: AppBar(
         centerTitle: true,
-        title: Text('ScholarPay'),
+        title: Row(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            SizedBox(width: 80.0, child: Image.asset('assets/brand/scholarpay_logo_variant3.png')), 
+            Text(' | '), 
+            Text('ScholarPay'),
+          ],
+        ),
       ),
       body: body,
       bottomNavigationBar: bottomNavigationBar,
